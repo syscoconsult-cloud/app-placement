@@ -363,9 +363,12 @@ function importerPennylane(s){
   for (const c of s.collaborateurs || []) { if (!c.email) continue; const em = c.email.toLowerCase();
     let x = vivants("collaborateurs").find(y => (y.email||"").toLowerCase() === em);
     if (!x) { x = {id: "pl-" + em, nom: c.nom || em, email: em, taux: 0, heures_semaine: 35}; data.collaborateurs.push(x); toucher(x); } }
-  const LDM = {signee: "Signée", envoyee: "Envoyée, non signée", absente: "À établir"};
+  const LDM = {signee: "Signée", signed: "Signée", envoyee: "Envoyée, non signée", to_be_signed: "Envoyée, non signée", absente: "À établir", draft: "À établir", to_be_validated: "À établir"};
   for (const p of s.dossiers || []) {
-    let d = data.dossiers.find(x => x.pennylane_id === String(p.pennylane_id));
+    const norm = v => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    let d = data.dossiers.find(x => x.pennylane_id === String(p.pennylane_id))
+      || data.dossiers.find(x => !x.pennylane_id && !x.supprime && ((p.siren && norm(x.ifu) === norm(p.siren)) || (norm(x.nom) && norm(x.nom) === norm(p.nom))));
+    if (d && !d.pennylane_id) { d.pennylane_id = String(p.pennylane_id); n.rattaches = (n.rattaches || 0) + 1; toucher(d); }
     if (!d) { d = {id: "pl-" + p.pennylane_id, pennylane_id: String(p.pennylane_id), suivi_depuis: iso(aujourdhui()), actif: true, depot_comptes: true, lab_vigilance: "Standard", ldm_statut: "À établir"}; data.dossiers.push(d); n.nouveaux++; }
     if (d.supprime) continue;
     const coll = p.collaborateur_email && vivants("collaborateurs").find(y => (y.email||"").toLowerCase() === p.collaborateur_email.toLowerCase());
@@ -412,7 +415,7 @@ function importerPennylane(s){
       if (Object.entries(v).some(([k, w]) => x[k] !== w)) { Object.assign(x, v); toucher(x); n.taches++; } } }
   data.pennylane_le = s.genere_le; sale = true; programmerEnregistrement();
   return `Pennylane (${new Date(s.genere_le).toLocaleString("fr-FR")}) : ${n.nouveaux} nouveau(x) dossier(s), ${n.dossiers} mis à jour, ${n.statuts} statut(s) de déclaration`
-    + (n.temps !== undefined ? `, ${n.temps} temps` : "") + (n.taches !== undefined ? `, ${n.taches} tâche(s)` : "");
+    + (n.rattaches ? `, ${n.rattaches} dossier(s) saisi(s) à la main rattaché(s)` : "") + (n.temps !== undefined ? `, ${n.temps} temps` : "") + (n.taches !== undefined ? `, ${n.taches} tâche(s)` : "");
 }
 
 /* ===================================================================== MÉTIER */
@@ -459,10 +462,12 @@ function remplirMoi(){ const s = document.getElementById("moi");
 /* ===================================================================== ÉCRANS */
 const PAGES = [["tableau","Tableau de bord"],["echeances","Échéances"],["dossiers","Dossiers"],["semaine","Ma semaine"],["temps", PAYS.temps_pennylane ? "Temps" : "Saisie des temps"],["suivi","Suivi des temps"],["conformite","Conformité"],
   ["honoraires","Honoraires"],["rentabilite","Rentabilité"],["collaborateurs","Collaborateurs"],["parametres","Paramètres"]];
+const PAGES_PENNYLANE = ["semaine", "temps", "honoraires"]; // saisis dans Pennylane : pas d'écran de saisie en France
+const pagesVisibles = () => PAGES.filter(([k]) => !(PAYS.temps_pennylane && PAGES_PENNYLANE.includes(k)));
 window.addEventListener("hashchange", () => afficher());
 function afficher(){
   const [page, arg] = location.hash.slice(1).split("/");
-  document.getElementById("menu").innerHTML = PAGES.map(([k,l]) => `<a href="#${k}" class="${page===k || (page==="dossier" && k==="dossiers") ? "actif":""}">${l}</a>`).join("");
+  document.getElementById("menu").innerHTML = pagesVisibles().map(([k,l]) => `<a href="#${k}" class="${page===k || (page==="dossier" && k==="dossiers") ? "actif":""}">${l}</a>`).join("");
   const f = {tableau, echeances, dossiers, dossier: () => fiche(arg), semaine: () => semaine(arg), temps, suivi, conformite, honoraires, rentabilite, collaborateurs, parametres}[page] || tableau;
   document.getElementById("page").innerHTML = ""; f();
 }
@@ -545,7 +550,7 @@ function echeances(){
 
 function dossiers(){
   const l = vivants("dossiers").sort((a,b) => a.nom.localeCompare(b.nom));
-  ecrire(`<h1>Dossiers</h1><div class="barre"><a class="btn" href="#dossier/nouveau">+ Nouveau dossier</a></div>
+  ecrire(`<h1>Dossiers</h1><div class="barre">${PAYS.pennylane ? `<span class="note">Les dossiers viennent de Pennylane (synchronisation de la nuit). Dernière : ${data.pennylane_le ? new Date(data.pennylane_le).toLocaleString("fr-FR") : "aucune"}.</span>` : `<a class="btn" href="#dossier/nouveau">+ Nouveau dossier</a>`}</div>
   ${l.length ? `<table><thead><tr><th>Dossier</th><th>Forme</th><th>Clôture</th><th>TVA</th><th>Responsable</th><th class="num">Heures / budget</th><th class="num">En retard</th><th class="num">Sous 7 jours</th></tr></thead><tbody>
   ${l.map(d => { const e = echeancesVisibles().filter(x => x.dossier_id === d.id), c = parId("collaborateurs", d.collaborateur_id) || {};
     return `<tr><td><a href="#dossier/${d.id}">${esc(d.nom)}</a>${d.actif === false ? ' <span class="note">(inactif)</span>' : ""}</td><td>${esc(d.forme)}</td><td>${dfr(d.cloture)}</td>
@@ -562,25 +567,25 @@ function fiche(id){
   if (!d) return ecrire(`<div class="vide">Dossier introuvable. <a href="#dossiers">Retour</a></div>`);
   const opt = (liste, v) => liste.map(x => `<option ${x===v?"selected":""}>${x}</option>`).join("");
   const cases = [...F.cases, ["actif","Dossier actif"]];
-  const synchro = PAYS.pennylane && d.pennylane_id;
+  const synchro = PAYS.pennylane && d.pennylane_id, ro = synchro ? "disabled" : "";
   ecrire(`<h1>${nouveau ? "Nouveau dossier" : esc(d.nom)}</h1>
-  ${synchro ? `<p class="note">Dossier synchronisé avec Pennylane : nom, forme, clôture, régimes, responsable et lettre de mission sont mis à jour chaque nuit.</p>` : ""}
+  ${synchro ? `<p class="note">Dossier synchronisé avec Pennylane : les champs grisés (nom, forme, SIREN, clôture, régimes, responsable, lettre de mission) se modifient dans Pennylane. Ici, vous complétez seulement ce que Pennylane ne suit pas : acceptation, LAB, CFE, CVAE, budget d'heures.</p>` : ""}
   <form class="form" id="f">
-  <label>Nom du dossier<input name="nom" required value="${esc(d.nom)}"></label>
-  <label>Forme juridique<select name="forme">${opt(F.formes, d.forme)}</select></label>
-  <label>${F.identifiant}<input name="ifu" value="${esc(d.ifu)}"></label>
-  <label>Date de clôture de l'exercice<input type="date" name="cloture" required value="${esc(d.cloture)}"></label>
-  <label>Régime d'imposition<select name="regime_imposition">${opt(F.regimes_imposition, d.regime_imposition)}</select></label>
-  <label>TVA<select name="regime_tva">${opt(F.regimes_tva, d.regime_tva)}</select></label>
-  ${F.jour_tva_modifiable ? `<label>Jour limite de TVA<input type="number" min="1" max="31" name="jour_tva" value="${esc(d.jour_tva)}"></label>` : ""}
+  <label>Nom du dossier<input ${ro} name="nom" required value="${esc(d.nom)}"></label>
+  <label>Forme juridique<select ${ro} name="forme">${opt(F.formes, d.forme)}</select></label>
+  <label>${F.identifiant}<input ${ro} name="ifu" value="${esc(d.ifu)}"></label>
+  <label>Date de clôture de l'exercice<input ${ro} type="date" name="cloture" required value="${esc(d.cloture)}"></label>
+  <label>Régime d'imposition<select ${ro} name="regime_imposition">${opt(F.regimes_imposition, d.regime_imposition)}</select></label>
+  <label>TVA<select ${ro} name="regime_tva">${opt(F.regimes_tva, d.regime_tva)}</select></label>
+  ${F.jour_tva_modifiable ? `<label>Jour limite de TVA<input ${ro} type="number" min="1" max="31" name="jour_tva" value="${esc(d.jour_tva)}"></label>` : ""}
   <label>Effectif<input type="number" min="0" name="effectif" value="${esc(d.effectif)}"></label>
-  <label>Responsable<select name="collaborateur_id"><option value="">—</option>${vivants("collaborateurs").map(c => `<option value="${c.id}" ${c.id===d.collaborateur_id?"selected":""}>${esc(c.nom)}</option>`).join("")}</select></label>
+  <label>Responsable<select ${ro} name="collaborateur_id"><option value="">—</option>${vivants("collaborateurs").map(c => `<option value="${c.id}" ${c.id===d.collaborateur_id?"selected":""}>${esc(c.nom)}</option>`).join("")}</select></label>
   <label>Honoraires annuels HT (${PAYS.monnaie})<input type="number" min="0" name="honoraires_annuels" value="${esc(d.honoraires_annuels)}"></label>
   <label>Budget annuel d'heures<input type="number" min="0" name="budget_heures" value="${esc(d.budget_heures)}"></label>
   ${cases.map(([k,l]) => `<label class="case"><input type="checkbox" name="${k}" ${d[k] ? "checked" : ""}> ${l}</label>`).join("")}
   <h3 class="plein" style="margin:10px 0 0">Mission et conformité</h3>
-  <label>Lettre de mission<select name="ldm_statut">${opt(STATUTS_LDM, d.ldm_statut || "À établir")}</select></label>
-  <label>Date de signature de la lettre de mission<input type="date" name="ldm_date" value="${esc(d.ldm_date)}"></label>
+  <label>Lettre de mission<select ${ro} name="ldm_statut">${opt(STATUTS_LDM, d.ldm_statut || "À établir")}</select></label>
+  <label>Date de signature de la lettre de mission<input ${ro} type="date" name="ldm_date" value="${esc(d.ldm_date)}"></label>
   <label>Acceptation de la mission (questionnaire)<input type="date" name="acceptation_date" value="${esc(d.acceptation_date)}"></label>
   <label>LAB — niveau de vigilance<select name="lab_vigilance">${opt(VIGILANCES, d.lab_vigilance || "Standard")}</select></label>
   <label>LAB — date de la dernière revue du dossier client<input type="date" name="lab_derniere_revue" value="${esc(d.lab_derniere_revue)}"></label>
@@ -588,19 +593,19 @@ function fiche(id){
   <label class="case"><input type="checkbox" name="lab_ppe" ${d.lab_ppe ? "checked" : ""}> Personne politiquement exposée (PPE)</label>
   <label class="case"><input type="checkbox" name="lab_risque" ${d.lab_risque ? "checked" : ""}> Secteur ou pays à risque</label>
   <label class="plein">Notes<textarea name="notes">${esc(d.notes)}</textarea></label>
-  <div class="plein barre"><button>Enregistrer et calculer les échéances</button>${nouveau ? "" : `<button type="button" class="danger" id="suppr">Supprimer le dossier</button>`}<a href="#dossiers">Annuler</a></div></form>
+  <div class="plein barre"><button>Enregistrer et calculer les échéances</button>${nouveau || synchro ? "" : `<button type="button" class="danger" id="suppr">Supprimer le dossier</button>`}<a href="#dossiers">Annuler</a></div></form>
   ${nouveau ? "" : (b => b.b ? `<p>Temps passé en ${aujourdhui().getUTCFullYear()} : <b>${hfr(b.h)} h</b> sur un budget de ${hfr(b.b)} h (${Math.round(100*b.pct)} %) ${BADGE_BUDGET[b.niveau]}</p>` : "")(budget(d))}
   ${nouveau ? "" : `<h2>Échéances du dossier</h2>${tableEcheances(echeancesVisibles().filter(e => e.dossier_id === d.id).sort((a,b)=>a.date_limite.localeCompare(b.date_limite)), false)}`}`);
   $("#f").onsubmit = ev => { ev.preventDefault(); const f = new FormData(ev.target), o = nouveau ? {id: uid(), suivi_depuis: iso(aujourdhui())} : d;
-    for (const k of ["nom","forme","ifu","cloture","regime_imposition","regime_tva","collaborateur_id","notes","ldm_statut","ldm_date","acceptation_date","lab_vigilance","lab_derniere_revue"]) o[k] = (f.get(k) || "").trim();
+    for (const k of ["nom","forme","ifu","cloture","regime_imposition","regime_tva","collaborateur_id","notes","ldm_statut","ldm_date","acceptation_date","lab_vigilance","lab_derniere_revue"]) if (f.has(k)) o[k] = (f.get(k) || "").trim();
     for (const k of ["effectif","honoraires_annuels","budget_heures"]) o[k] = f.get(k) === "" ? null : Number(f.get(k));
     for (const [k] of cases) o[k] = f.has(k); for (const k of ["lab_be","lab_ppe","lab_risque"]) o[k] = f.has(k);
-    o.jour_tva = F.jour_tva_modifiable ? (Number(f.get("jour_tva")) || F.jour_tva_defaut) : F.jour_tva_defaut;
+    if (!synchro) o.jour_tva = F.jour_tva_modifiable ? (Number(f.get("jour_tva")) || F.jour_tva_defaut) : F.jour_tva_defaut;
     if (o.lab_ppe || o.lab_risque) o.lab_vigilance = "Renforcée";
     if (nouveau) data.dossiers.push(o); toucher(o); recalculer(o); remplirMoi(); location.hash = `#dossier/${o.id}`; afficher(); };
-  if (!nouveau) { $("#suppr").onclick = () => { if (!confirm(`Supprimer le dossier « ${d.nom} » et ses échéances ?`)) return;
-    d.supprime = true; toucher(d); for (const e of data.echeances.filter(e => e.dossier_id === d.id)) { e.supprime = true; e.maj = maintenant(); } location.hash = "#dossiers"; };
-    brancherStatuts(); }
+  if (!nouveau && $("#suppr")) { $("#suppr").onclick = () => { if (!confirm(`Supprimer le dossier « ${d.nom} » et ses échéances ?`)) return;
+    d.supprime = true; toucher(d); for (const e of data.echeances.filter(e => e.dossier_id === d.id)) { e.supprime = true; e.maj = maintenant(); } location.hash = "#dossiers"; }; }
+  if (!nouveau) brancherStatuts();
 }
 
 /* Conformité des missions : lettre de mission, acceptation, LAB, maintien, compte rendu, AGO et dépôt, dossier par dossier. */
@@ -629,14 +634,14 @@ function conformite(){
 
 function collaborateurs(){
   const l = vivants("collaborateurs");
-  ecrire(`<h1>Collaborateurs</h1><table><thead><tr><th>Nom</th><th>E-mail</th><th class="num">Coût horaire chargé (${PAYS.monnaie})</th><th class="num">Heures attendues / semaine</th><th></th></tr></thead><tbody>
-  ${l.map(c => `<tr><td><input data-c="${c.id}" data-k="nom" value="${esc(c.nom)}"></td><td><input data-c="${c.id}" data-k="email" type="email" value="${esc(c.email)}"></td>
-  <td class="num"><input data-c="${c.id}" data-k="taux" type="number" min="0" value="${esc(c.taux)}"></td><td class="num"><input data-c="${c.id}" data-k="heures_semaine" type="number" min="0" step="0.5" value="${esc(heuresAttendues(c))}"></td><td><button class="sec" data-sup="${c.id}">Retirer</button></td></tr>`).join("")}
-  <tr><td><input id="nn" placeholder="Nom"></td><td><input id="ne" type="email" placeholder="e-mail"></td><td class="num"><input id="nt" type="number" min="0" placeholder="0"></td><td class="num"><input id="nh" type="number" min="0" step="0.5" value="40"></td><td><button id="aj">Ajouter</button></td></tr>
+  ecrire(`<h1>Collaborateurs</h1>${PAYS.temps_pennylane ? `<p class="note">Les collaborateurs, leurs e-mails et leurs coûts horaires viennent de Pennylane. Ici, indiquez seulement les heures attendues par semaine (contrôle de saisie des temps).</p>` : ""}<table><thead><tr><th>Nom</th><th>E-mail</th><th class="num">Coût horaire chargé (${PAYS.monnaie})</th><th class="num">Heures attendues / semaine</th><th></th></tr></thead><tbody>
+  ${l.map(c => (PAYS.temps_pennylane ? `<tr><td>${esc(c.nom)}</td><td>${esc(c.email)}</td><td class="num">${fcfa(c.taux)}</td>` : `<tr><td><input data-c="${c.id}" data-k="nom" value="${esc(c.nom)}"></td><td><input data-c="${c.id}" data-k="email" type="email" value="${esc(c.email)}"></td>
+  <td class="num"><input data-c="${c.id}" data-k="taux" type="number" min="0" value="${esc(c.taux)}"></td>`) + `<td class="num"><input data-c="${c.id}" data-k="heures_semaine" type="number" min="0" step="0.5" value="${esc(heuresAttendues(c))}"></td><td>${PAYS.temps_pennylane ? "" : `<button class="sec" data-sup="${c.id}">Retirer</button>`}</td></tr>`).join("")}
+  ${PAYS.temps_pennylane ? "" : `<tr><td><input id="nn" placeholder="Nom"></td><td><input id="ne" type="email" placeholder="e-mail"></td><td class="num"><input id="nt" type="number" min="0" placeholder="0"></td><td class="num"><input id="nh" type="number" min="0" step="0.5" value="40"></td><td><button id="aj">Ajouter</button></td></tr>`}
   </tbody></table><p class="note">Le coût horaire chargé (salaire et charges ramenés à l'heure) sert au calcul de la rentabilité. L'e-mail sert aux alertes.${PAYS.temps_pennylane ? " En France, le coût horaire est repris de Pennylane chaque nuit." : ""} Les heures attendues servent au contrôle de saisie des temps (semaine incomplète sous 90 %).</p>`);
   document.querySelectorAll("[data-c]").forEach(el => el.onchange = () => { const c = parId("collaborateurs", el.dataset.c); c[el.dataset.k] = ["taux","heures_semaine"].includes(el.dataset.k) ? Number(el.value) : el.value.trim(); toucher(c); remplirMoi(); });
   document.querySelectorAll("[data-sup]").forEach(b => b.onclick = () => { const c = parId("collaborateurs", b.dataset.sup); if (confirm(`Retirer ${c.nom} ?`)) { c.supprime = true; toucher(c); remplirMoi(); afficher(); } });
-  $("#aj").onclick = () => { const nom = $("#nn").value.trim(); if (!nom) return; const c = {id: uid(), nom, email: $("#ne").value.trim(), taux: Number($("#nt").value)||0, heures_semaine: Number($("#nh").value)||40};
+  if ($("#aj")) $("#aj").onclick = () => { const nom = $("#nn").value.trim(); if (!nom) return; const c = {id: uid(), nom, email: $("#ne").value.trim(), taux: Number($("#nt").value)||0, heures_semaine: Number($("#nh").value)||40};
     data.collaborateurs.push(c); toucher(c); remplirMoi(); afficher(); };
 }
 

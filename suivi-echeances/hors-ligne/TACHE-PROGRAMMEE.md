@@ -29,7 +29,7 @@ Date du jour : heure de Paris.
    "regime_tva":"<Mensuel (CA3)|Trimestriel (CA3)|Simplifié (CA12)|Franchise en base>"  (vat_frequency monthly / quarterly / yearly ; non assujetti = Franchise en base),
    "jour_tva":<jour habituel de la due_date des déclarations de TVA du dossier, sinon 19>,
    "collaborateur_email":"<accountant.email>",
-   "lettre_mission":{"statut":"<signee|envoyee|absente>","date":"<date de signature si signée>"}}],
+   "lettre_mission":{"statut":"<signed|to_be_signed|to_be_validated|draft|absente>","date":"<date de signature si signée>"}}],
  "declarations":[{"pennylane_id":<id du dossier>,"type":"<TVA|LIASSE>","periode_fin":"<dernier jour de la période ou de l'exercice>",
    "statut":"<accepted|accepted_and_paid|submitted|ready|rejected|draft>","depose_le":"<date de dépôt>"}]}
    (liasses : teledec_status Accepted = accepted, Sent = submitted, ReadyToBeSent = ready, Rejected = rejected ;
@@ -45,8 +45,9 @@ Date du jour : heure de Paris.
    "taux":[{"email":"<email du collaborateur>","taux":<coût horaire chargé en vigueur aujourd'hui>}] (getFirmUserHourlyRates),
    "taches":[{"id":"<id>","pennylane_id":<id du dossier>,"titre":"<titre>","echeance":"<date d'échéance>","statut":"<a_faire|en_cours|fait>",
      "responsable_email":"<email>"}]
-     (cherche avec search_operations une opération de tâches du cabinet, par exemple « task » ; si elle n'existe pas, mets "taches":[]
-      et signale-le dans le compte rendu).
+     (run_operations getFirmTaskManagementTasks, toutes les pages, tâches non terminées et tâches terminées depuis 30 jours ;
+      rattache chaque tâche au dossier par son client file ; les tâches du dossier du cabinet sont ignorées).
+   Lettres de mission : getFirmEngagementLetters, la plus récente par dossier (statut signed, to_be_signed, to_be_validated ou draft ; absente si aucune).
 4. Dépose ce fichier dans OneDrive (Microsoft 365), dossier « ECHEANCES FISCALES FRANCE », nom « pennylane-synchro.json », en remplaçant l'existant.
 
 ÉTAPE 2 — ALERTES D'ÉCHÉANCES (France et Bénin)
