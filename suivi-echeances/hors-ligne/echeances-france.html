@@ -291,21 +291,44 @@ async function enregistrer(){
   if (!sale) return; sale = false; enrichir(); etat("Enregistrement…");
   try {
     if (modeLocal) { localStorage.setItem(CLE, JSON.stringify(data)); etat("Enregistré dans ce navigateur", "ok"); return; }
-    const f = await fichier.getFile();
-    if (f.lastModified > derniereLecture) data = fusionner(await lireFichier(), data); // quelqu'un d'autre a enregistré entre-temps
+    data = fusionner(await lireFichier(), data); // relit toujours juste avant d'écrire : les modifications des collègues sont gardées
+    await fusionnerCopies(); enrichir(); sale = false;
     const w = await fichier.createWritable(); await w.write(JSON.stringify(data, null, 1)); await w.close();
     derniereLecture = (await fichier.getFile()).lastModified;
+    setTimeout(verifierEnregistrement, 1500 + Math.random() * 1000);
     etat(`Enregistré à ${new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}`, "ok");
   } catch (e) { sale = true; etat("Échec de l'enregistrement : " + e.message, "err"); }
+}
+/* Après chaque enregistrement, vérifie que le fichier contient bien toutes nos fiches (un collègue a pu écrire
+   au même instant) ; sinon, fusionne et réécrit. */
+const empreinte = v => COLLECTIONS.map(c => (v[c] || []).map(x => x.id + "@" + (x.maj || "")).sort().join(",")).join("|");
+async function verifierEnregistrement(){
+  if (modeLocal || !fichier || sale) return;
+  try { const f = await lireFichier(), m = fusionner(f, data);
+    if (empreinte(m) !== empreinte(f)) { data = m; sale = true; await enregistrer(); }
+    else if (empreinte(m) !== empreinte(data)) { data = m; afficher(); } } catch (e) {}
 }
 function programmerEnregistrement(){ clearTimeout(minuterie); minuterie = setTimeout(enregistrer, 600); }
 window.addEventListener("beforeunload", e => { if (sale) { enregistrer(); e.preventDefault(); e.returnValue = ""; } });
 window.addEventListener("focus", async () => { // reprend les modifications des collègues et la synchronisation de la nuit
   if (!fichier || modeLocal) return;
-  try { const f = await fichier.getFile(); if (f.lastModified > derniereLecture) { data = fusionner(data, await lireFichier()); afficher(); etat("Mis à jour avec les modifications des collègues", "ok"); }
-    if (await lireSynchro()) afficher(); } catch (e) {}
+  try { const f = await fichier.getFile(); if (f.lastModified !== derniereLecture) { data = fusionner(data, await lireFichier()); afficher(); etat("Mis à jour avec les modifications des collègues", "ok"); }
+    if ((await fusionnerCopies()) | (await lireSynchro())) afficher(); } catch (e) {}
 });
 function etat(t, cls){ const e = document.getElementById("etat"); e.textContent = t; e.className = cls || ""; }
+
+/* Copies de conflit OneDrive : quand deux PC enregistrent presque en même temps, OneDrive garde les deux versions
+   (ex. « echeances-benin-donnees-PC-JEAN.json »). L'outil les fusionne fiche par fiche puis les supprime : rien n'est perdu. */
+async function fusionnerCopies(){
+  if (modeLocal || !dossierPartage) return 0;
+  let n = 0; const prefixe = NOM_DONNEES.replace(/\.json$/, "");
+  try { for await (const [nom, h] of dossierPartage.entries()) {
+    if (h.kind !== "file" || nom === NOM_DONNEES || !nom.startsWith(prefixe) || !nom.endsWith(".json")) continue;
+    try { const v = JSON.parse(await (await h.getFile()).text()); if (v.format !== CLE) continue;
+      data = fusionner(data, v); await dossierPartage.removeEntry(nom); n++; } catch (e) {} } } catch (e) {}
+  if (n) { sale = true; programmerEnregistrement(); etat(`${n} copie(s) de conflit OneDrive fusionnée(s)`, "ok"); }
+  return n;
+}
 
 /* Synchronisation Pennylane (France) : fichier déposé dans le dossier par la tâche Claude de la nuit. */
 async function lireSynchro(){
@@ -316,7 +339,7 @@ async function lireSynchro(){
 }
 
 async function demarrerAvec(contenu){
-  data = fusionner(VIDE(), contenu); recalculerTout(false); await lireSynchro(); document.getElementById("entete").hidden = false;
+  data = fusionner(VIDE(), contenu); await fusionnerCopies(); recalculerTout(false); await lireSynchro(); document.getElementById("entete").hidden = false;
   remplirMoi(); if (!location.hash) location.hash = "#tableau"; afficher();
   etat(modeLocal ? "Données dans ce navigateur" : `Dossier : ${dossierPartage.name}`);
 }
