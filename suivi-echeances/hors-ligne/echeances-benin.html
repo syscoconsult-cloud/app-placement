@@ -532,7 +532,8 @@ function echeances(){
 
 function dossiers(){
   const l = vivants("dossiers").sort((a,b) => a.nom.localeCompare(b.nom));
-  ecrire(`<h1>Dossiers</h1><div class="barre">${PAYS.pennylane ? `<span class="note">Les dossiers viennent de Pennylane (synchronisation de la nuit). Dernière : ${data.pennylane_le ? new Date(data.pennylane_le).toLocaleString("fr-FR") : "aucune"}.</span>` : `<a class="btn" href="#dossier/nouveau">+ Nouveau dossier</a>`}</div>
+  ecrire(`<h1>Dossiers</h1><div class="barre">${PAYS.pennylane && data.pennylane_le ? `<span class="note">Les dossiers viennent de Pennylane (dernière synchronisation : ${new Date(data.pennylane_le).toLocaleString("fr-FR")}).</span>`
+    : `<a class="btn" href="#dossier/nouveau">+ Nouveau dossier</a>${PAYS.pennylane ? `<span class="note">En attendant la première synchronisation Pennylane, vous pouvez créer vos dossiers ici : ils seront rattachés automatiquement à leur dossier Pennylane (même SIREN ou même nom), sans doublon et sans perdre ce que vous avez saisi.</span>` : ""}`}</div>
   ${l.length ? `<table><thead><tr><th>Dossier</th><th>Forme</th><th>Clôture</th><th>TVA</th><th>Responsable</th><th class="num">Heures / budget</th><th class="num">En retard</th><th class="num">Sous 7 jours</th></tr></thead><tbody>
   ${l.map(d => { const e = echeancesVisibles().filter(x => x.dossier_id === d.id), c = parId("collaborateurs", d.collaborateur_id) || {};
     return `<tr><td><a href="#dossier/${d.id}">${esc(d.nom)}</a>${d.actif === false ? ' <span class="note">(inactif)</span>' : ""}</td><td>${esc(d.forme)}</td><td>${dfr(d.cloture)}</td>
