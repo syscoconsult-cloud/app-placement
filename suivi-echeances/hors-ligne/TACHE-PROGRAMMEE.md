@@ -65,12 +65,16 @@ Pour chacun des deux fichiers OneDrive : « ECHEANCES FISCALES FRANCE/echeances-
    Échéances sans responsable_email : à yasminesayoissa@syscoconsulting.fr seule. Jamais les dossiers d'un collaborateur dans l'e-mail d'un autre.
 4. Aucun e-mail s'il n'y a rien à signaler.
 
-ÉTAPE 3 — LE LUNDI SEULEMENT : RAPPEL DES TEMPS (France et Bénin)
-Dans chaque fichier de données, lis « resume_temps ». Pour la semaine dont semaine_debut est le lundi de la semaine écoulée,
-envoie à chaque collaborateur dont « complet » est faux un e-mail bref et bienveillant : heures saisies sur heures attendues,
-et la demande de compléter « Ma semaine » dans l'outil avant mercredi. Puis un récapitulatif de toute l'équipe à yasminesayoissa@syscoconsulting.fr.
+ÉTAPE 3 — LE LUNDI SEULEMENT : RAPPEL DES TEMPS
+- France : à partir des temps Pennylane de l'étape 1, total par collaborateur pour la semaine écoulée (lundi à dimanche). Heures attendues :
+  le champ heures_semaine du collaborateur dans « echeances-france-donnees.json », sinon 35 h. Sous 90 % : e-mail bref et bienveillant
+  (heures saisies sur heures attendues, détail par dossier) demandant de compléter et valider ses temps dans Pennylane avant mercredi.
+- Bénin : dans « echeances-benin-donnees.json », lis « resume_temps ». Pour la semaine dont semaine_debut est le lundi de la semaine écoulée,
+  e-mail du même type à chaque collaborateur dont « complet » est faux, en demandant de compléter « Ma semaine » dans l'outil Bénin avant mercredi.
+- Puis un récapitulatif de toute l'équipe (France et Bénin) à yasminesayoissa@syscoconsulting.fr.
 
-COMPTE RENDU : dossiers synchronisés, déclarations lues, e-mails envoyés par destinataire, fichiers manquants ou illisibles.
+COMPTE RENDU : dossiers synchronisés, déclarations lues, temps rattachés et non rattachés, existence ou non des tâches Pennylane,
+e-mails envoyés par destinataire, fichiers manquants ou illisibles.
 ```
 
 ## Remarques
